@@ -162,7 +162,7 @@ GNOME disables extensions after a crash. Re-enable them in Extensions, and pleas
 Yes, with panel blur on or off.
 
 **Which distros does it run on?**
-Any distro whose desktop is GNOME Shell 46 to 50. That includes Zorin OS 18, Ubuntu 24.04 and newer, Fedora 40 and newer, Bazzite and Bluefin GNOME images, Debian 13, Arch and openSUSE Tumbleweed. Check yours with `gnome-shell --version`. KDE, Cinnamon, Xfce and COSMIC desktops can't load GNOME extensions, which includes the default Bazzite (KDE), Linux Mint and Pop!_OS 24.04.
+Any distro whose desktop is GNOME Shell 46 to 50. That includes Zorin OS 18, Ubuntu 24.04 and newer, Fedora 40 and newer, Bazzite and Bluefin GNOME images, Debian 13, Arch and openSUSE Tumbleweed. Check yours with `gnome-shell --version`. KDE, Cinnamon, Xfce and COSMIC desktops can't load GNOME extensions, which includes the default Bazzite (KDE), Linux Mint and Pop!_OS 24.04. For COSMIC (Pop!_OS 24.04), use the panel applet in [`cosmic/`](cosmic/README.md).
 
 **Does it support GNOME 45 or older?**
 No.

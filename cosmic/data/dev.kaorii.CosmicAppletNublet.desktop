@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Nublet
+Comment=A live black pill: Claude Code approvals, now playing, volume, timers and more
+Type=Application
+Exec=cosmic-applet-nublet
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Iced;Claude;Media;Timer;
+Icon=dev.kaorii.CosmicAppletNublet
+StartupNotify=false
+NoDisplay=true
+X-CosmicApplet=true
+X-HostWaylandDisplay=true
+X-OverflowPriority=10
