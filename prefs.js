@@ -7,6 +7,9 @@ import Pango from 'gi://Pango';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {hasNubletHooks, readSettings, settingsPath, withNubletHooks, withoutNubletHooks, writeSettings} from './hookInstall.js';
+import {LIMIT_PROVIDERS, MIN_INTERVAL, SERVICE_NAME, TIMER_NAME, mergeConfig, serviceUnit, timerUnit} from './limitsConfig.js';
+
+Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 
 const MOTION_ROWS = [
     ['motion-speed', 'Speed', 'Percent; higher is snappier', 50, 200, 5],
@@ -15,6 +18,7 @@ const MOTION_ROWS = [
 
 const WIDGETS = [
     ['claude', 'Claude sessions', 'Agent status, approve or deny permissions'],
+    ['limits', 'AI limits', 'How much of each AI plan\'s usage limit is spent, as rings'],
     ['stats', 'System stats', 'CPU, GPU, memory, NVMe and network'],
     ['media', 'Media', 'Now playing, with album art and controls'],
     ['timer', 'Timer', 'Countdown shown in the pill while it runs'],
@@ -39,6 +43,7 @@ export default class NubletPreferences extends ExtensionPreferences {
         general.add(this._mediaGroup(settings));
         general.add(this._statsGroup(settings));
         general.add(this._claudeGroup());
+        general.add(this._limitsGroup(settings));
 
         const presets = new Adw.PreferencesPage({title: 'Presets', icon_name: 'view-grid-symbolic'});
         presets.add(this._activePresetGroup(settings));
@@ -167,6 +172,94 @@ export default class NubletPreferences extends ExtensionPreferences {
         return group;
     }
 
+    _limitsGroup(settings) {
+        const group = new Adw.PreferencesGroup({
+            title: 'AI Limits',
+            description: 'A small background service reads each tool\'s usage limit once a minute at most and writes it to ~/.cache/nublet/limits.json. The Limits tab only reads that file.',
+        });
+
+        const serviceRow = new Adw.ActionRow({title: 'Background service'});
+        const serviceButton = new Gtk.Button({valign: Gtk.Align.CENTER});
+        serviceRow.add_suffix(serviceButton);
+        const syncService = () => {
+            const installed = GLib.file_test(limitsUnitPath(TIMER_NAME), GLib.FileTest.EXISTS);
+            serviceRow.subtitle = installed ? 'On, as a systemd user timer' : 'Off';
+            serviceButton.label = installed ? 'Turn off' : 'Turn on';
+            serviceButton.css_classes = installed ? ['destructive-action'] : ['suggested-action'];
+            return installed;
+        };
+        syncService();
+        serviceButton.connect('clicked', async () => {
+            serviceButton.sensitive = false;
+            try {
+                if (syncService())
+                    await removeLimitsService();
+                else
+                    await installLimitsService(GLib.build_filenamev([this.path, 'nublet-limits.py']));
+                syncService();
+            } catch (e) {
+                syncService();
+                serviceRow.subtitle = `Couldn't change the service: ${e.message}`;
+            }
+            serviceButton.sensitive = true;
+        });
+        group.add(serviceRow);
+
+        const config = readLimitsConfig();
+        const save = change => {
+            try {
+                const next = readLimitsConfig();
+                change(next);
+                writeLimitsConfig(next);
+            } catch (e) {
+                logError(e, 'Nublet: saving limits settings');
+            }
+        };
+
+        const interval = Adw.SpinRow.new_with_range(MIN_INTERVAL, 900, 30);
+        interval.set({title: 'Check every', subtitle: 'Seconds; Claude and the online tools are never asked more often than every 2 minutes'});
+        interval.value = config.interval;
+        interval.connect('notify::value', () => save(next => {
+            next.interval = Math.round(interval.value);
+        }));
+        group.add(interval);
+
+        for (const [key, title, subtitle] of [
+            ['limits-warn', 'Amber at', 'Percent used'],
+            ['limits-critical', 'Red at', 'Percent used; the pill also shows it once'],
+        ]) {
+            const row = Adw.SpinRow.new_with_range(key === 'limits-warn' ? 1 : 2, key === 'limits-warn' ? 99 : 100, 5);
+            row.set({title, subtitle});
+            settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
+            group.add(row);
+        }
+
+        for (const [id, title, subtitle] of LIMIT_PROVIDERS) {
+            const row = new Adw.SwitchRow({title, subtitle, active: config.providers[id]});
+            row.connect('notify::active', () => save(next => {
+                next.providers[id] = row.active;
+            }));
+            group.add(row);
+        }
+
+        const keyRow = new Adw.PasswordEntryRow({title: 'OpenRouter key', show_apply_button: true});
+        keyRow.set_tooltip_text(`Saved only in ${openRouterKeyPath()}, readable by you alone. Empty removes it.`);
+        keyRow.connect('apply', () => {
+            try {
+                writeOpenRouterKey(keyRow.text.trim());
+                keyRow.text = '';
+                keyRow.title = GLib.file_test(openRouterKeyPath(), GLib.FileTest.EXISTS) ? 'OpenRouter key (saved)' : 'OpenRouter key';
+            } catch (e) {
+                keyRow.title = `OpenRouter key: couldn't save, ${e.message}`;
+            }
+        });
+        if (GLib.file_test(openRouterKeyPath(), GLib.FileTest.EXISTS))
+            keyRow.title = 'OpenRouter key (saved)';
+        group.add(keyRow);
+
+        return group;
+    }
+
     _activePresetGroup(settings) {
         const group = new Adw.PreferencesGroup({
             title: 'Active Preset',
@@ -210,4 +303,75 @@ export default class NubletPreferences extends ExtensionPreferences {
         }
         return group;
     }
+}
+
+function nubletConfigDir() {
+    return GLib.build_filenamev([GLib.get_user_config_dir(), 'nublet']);
+}
+
+function limitsConfigPath() {
+    return GLib.build_filenamev([nubletConfigDir(), 'limits.json']);
+}
+
+function openRouterKeyPath() {
+    return GLib.build_filenamev([nubletConfigDir(), 'openrouter.key']);
+}
+
+function limitsUnitPath(name) {
+    return GLib.build_filenamev([GLib.get_user_config_dir(), 'systemd', 'user', name]);
+}
+
+function readLimitsConfig() {
+    const path = limitsConfigPath();
+    if (!GLib.file_test(path, GLib.FileTest.EXISTS))
+        return mergeConfig(null);
+    try {
+        return mergeConfig(JSON.parse(new TextDecoder().decode(GLib.file_get_contents(path)[1])));
+    } catch {
+        return mergeConfig(null);
+    }
+}
+
+function writeLimitsConfig(config) {
+    GLib.mkdir_with_parents(nubletConfigDir(), 0o700);
+    GLib.file_set_contents(limitsConfigPath(), `${JSON.stringify(mergeConfig(config), null, 2)}\n`);
+}
+
+function writeOpenRouterKey(key) {
+    const file = Gio.File.new_for_path(openRouterKeyPath());
+    if (!key) {
+        if (file.query_exists(null))
+            file.delete(null);
+        return;
+    }
+    GLib.mkdir_with_parents(nubletConfigDir(), 0o700);
+    file.replace_contents(new TextEncoder().encode(`${key}\n`), null, false, Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+}
+
+async function systemctl(...args) {
+    const process = Gio.Subprocess.new(['systemctl', '--user', ...args], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+    const [, stderr] = await process.communicate_utf8_async(null, null);
+    if (!process.get_successful())
+        throw new Error(stderr.trim() || `systemctl ${args.join(' ')} failed`);
+}
+
+async function installLimitsService(daemonPath) {
+    const python = GLib.find_program_in_path('python3');
+    if (!python)
+        throw new Error('python3 is not installed');
+    GLib.mkdir_with_parents(GLib.path_get_dirname(limitsUnitPath(SERVICE_NAME)), 0o755);
+    GLib.file_set_contents(limitsUnitPath(SERVICE_NAME), serviceUnit(python, daemonPath));
+    GLib.file_set_contents(limitsUnitPath(TIMER_NAME), timerUnit());
+    await systemctl('daemon-reload');
+    await systemctl('enable', '--now', TIMER_NAME);
+}
+
+async function removeLimitsService() {
+    await systemctl('disable', '--now', TIMER_NAME).catch(() => {});
+    for (const name of [TIMER_NAME, SERVICE_NAME]) {
+        const file = Gio.File.new_for_path(limitsUnitPath(name));
+        if (file.query_exists(null))
+            file.delete(null);
+    }
+    await systemctl('daemon-reload');
 }

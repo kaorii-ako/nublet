@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Limits tab: how much of each AI plan's usage limit is spent, as two rings around each tool's mark (short window inside, week or month outside), amber at 70% and red at 90%. Claude, Codex, Gemini, Copilot, OpenRouter, and Cursor as an experiment. A small Python service on a systemd user timer writes `~/.cache/nublet/limits.json`; the tab only watches that file. The pill shows a window once when it crosses the red mark.
 - Polyph tab: agents running, waiting for approval and blocked in your open Polyph room, read from Polyph's D-Bus status service. A waiting approval raises the pill; clicking it opens Polyph in the browser. Quiet while Polyph is not running.
 - Providers: a small contract in `providers.js` for apps that feed Nublet from outside. Polyph is the first.
 

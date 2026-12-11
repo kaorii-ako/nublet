@@ -93,6 +93,31 @@ The switch at the top left of the open island picks **Dev** or **Life**. Choose 
 | **Gmail** | A Google account in Settings → Online Accounts with Mail on |
 | **GitHub** | The GitHub CLI, logged in with `gh auth login` |
 | **Polyph** | Polyph's daemon running in your desktop session. See [Polyph](#polyph) |
+| **Limits** | Python 3, and **Turn on** under AI Limits in settings. See [AI limits](#ai-limits) |
+
+## AI limits
+
+The Limits tab shows how much of each AI plan's usage limit you have spent, as a ring around the tool's mark: the inner ring is the short window (Claude's and Codex's 5 hours), the outer ring the long one (the week, or the month). Rings turn amber at 70% and red at 90%; change both under AI Limits in settings. Hover a tile for when the nearest window resets and how old the numbers are. When a window crosses the red mark, the pill says so once.
+
+| Tool | Where the numbers come from | Shows |
+|---|---|---|
+| Claude | Claude Code's sign-in in `~/.claude`, sent to Anthropic's usage endpoint | 5 hours, week |
+| Codex | The rate limits Codex writes into `~/.codex/sessions`. No network | 5 hours, week |
+| Gemini | Gemini CLI's Google sign-in in `~/.gemini`, sent to Google's Code Assist quota endpoint | Pro, Flash (daily) |
+| Copilot | `gh api copilot_internal/user` with the gh login you already have | Premium requests this month |
+| Cursor | Experimental and off by default: Cursor's sign-in from its local database, sent to cursor.com | Plan use this month |
+| OpenRouter | The key you save under AI Limits in settings | Spending limit, free requests today |
+
+Tools you don't use are left out. Nublet never refreshes a sign-in itself: an expired Claude or Gemini sign-in renews the next time you use that tool, and until then the tile keeps the last numbers, dimmed.
+
+**How it runs.** **Turn on** in settings installs a systemd user timer that runs `nublet-limits.py` once a minute. Each run asks a tool again only when its numbers are older than **Check every** (Claude and the online tools no more often than every 2 minutes), and writes everything to `~/.cache/nublet/limits.json`. The tab only watches that file, so it never touches the network. Other desktops can read the same file.
+
+```bash
+python3 -I nublet-limits.py --print           # one run, then print the cache
+python3 -I nublet-limits.py --only claude     # ask one tool now
+```
+
+**Brand marks.** Tiles show a two-letter mark. `./dev/fetch-limit-icons.sh` downloads each tool's logo from simpleicons.org into `~/.local/share/nublet/icons`, and the tab uses them from then on.
 
 ## Polyph
 
