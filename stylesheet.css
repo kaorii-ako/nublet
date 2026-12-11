@@ -553,3 +553,38 @@
   color: #fff;
   font-weight: 600;
 }
+
+.nublet-limit-tile {
+  spacing: 4px;
+  padding: 12px 8px 10px;
+}
+
+.nublet-limit-tile:hover,
+.nublet-limit-tile:focus {
+  background-gradient-start: rgba(255, 255, 255, 0.11);
+  background-gradient-end: rgba(255, 255, 255, 0.06);
+}
+
+.nublet-limit-icon {
+  color: #fff;
+}
+
+.nublet-limit-mark {
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.95em;
+  letter-spacing: -0.2px;
+}
+
+.nublet-limit-name {
+  color: #fff;
+  font-weight: 600;
+}
+
+.nublet-limit-line {
+  text-align: center;
+}
+
+.nublet-limits-footer {
+  padding-top: 2px;
+}
